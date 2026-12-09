@@ -1,0 +1,41 @@
+name: SONORA Android Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          check-latest: true
+
+      - name: Setup Android SDK
+        run: bash scripts/deps.sh
+
+      - name: Build Android APK
+        run: |
+          chmod +x gradlew
+          ./gradlew :androidApp:assembleDebug --no-daemon --no-configuration-cache
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: SONORA-Android
+          path: androidApp/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
