@@ -56,6 +56,7 @@ fun AndroidAboutScreen(
             }
         },
         onDevtoolsUnlocked = onDevtoolsUnlocked,
+        collapseDeveloperCredits = true,
         onPlayFavoriteSong =
             playerConnection?.let { connection ->
                 { videoId ->
