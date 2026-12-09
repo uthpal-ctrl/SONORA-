@@ -12,6 +12,13 @@ import androidx.compose.ui.unit.dp
  * converted to ImageVector format.
  */
 object MetrolistIconsBrand {
+    private fun sonoraSocialIcon(name: String, path: String): ImageVector =
+        ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
+            addPath(pathData = PathParser().parsePathString(path).toNodes(), fill = SolidColor(Color.Black))
+        }.build()
+    val SonoraFacebook: ImageVector by lazy { sonoraSocialIcon("Facebook", "M14 24V14h3.5l.5-4h-4V7.5C14 6.3 14.4 6 16 6h2V2.4C17.3 2.2 16 2 14.5 2 11 2 9 4 9 7.5V10H6v4h3v10Z") }
+    val SonoraPinterest: ImageVector by lazy { sonoraSocialIcon("Pinterest", "M10 24H6l3-13c-.4-1-.5-2-.2-3C9.5 5 13 5 13 8c0 2-2 5-1 6 2 3 7-1 7-6 0-4-3-6-7-6C6 2 3 6 3 10c0 2 1 4 2 5l-1 3C1 16 0 13 0 10 0 4 5 0 12 0s12 4 12 10c0 7-5 11-10 9l-2-1Z") }
+
     val Discord: ImageVector
         get() =
             cachedDiscord ?: ImageVector

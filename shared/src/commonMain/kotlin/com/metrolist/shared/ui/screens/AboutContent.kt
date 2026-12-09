@@ -301,7 +301,23 @@ data class AboutScreenText(
 internal fun CommunitySection(
     text: AboutScreenText,
     onOpenLink: (AboutCommunityLink) -> Unit,
+    personalIdentity: Boolean = false,
 ) {
+    if (personalIdentity) {
+        val profiles = listOf(
+            Triple("GitHub", "https://github.com/uthpal-ctrl", MetrolistIconsBrand.Github),
+            Triple("Facebook", "https://www.facebook.com/share/1FmayMn7Mx/", MetrolistIconsBrand.SonoraFacebook),
+            Triple("Telegram", "https://t.me/Darth990", MetrolistIconsBrand.Telegram),
+            Triple("Instagram", "https://www.instagram.com/phantomxpain1?fqnt=dXh0bjlmMmxydDNw", MetrolistIconsBrand.Instagram),
+            Triple("Pinterest", "https://pin.it/7CA9yqkpm", MetrolistIconsBrand.SonoraPinterest),
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            profiles.forEach { (label, url, icon) ->
+                PlayerMenuPrimaryActions(actions = listOf(PlayerMenuAction(icon = icon, title = label, onClick = { onOpenLink(AboutCommunityLink(AboutCommunityLinkKind.REPOSITORY, url)) })))
+            }
+        }
+        return
+    }
     PlayerMenuPrimaryActions(
         actions =
             aboutCommunityLinks.map { link ->

@@ -216,18 +216,16 @@ fun AboutScreen(
                 onLogoClick = ::handleLogoClick,
             )
 
+            if (collapseDeveloperCredits) {
+                Text("Made By Uthpal Acharjee", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            }
             CommunitySection(
                 text = text,
                 onOpenLink = openCommunityLink,
+                personalIdentity = collapseDeveloperCredits,
             )
 
             if (collapseDeveloperCredits) {
-                Text(
-                    text = stringResource(Res.string.sonora_credits_attribution),
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center,
-                    color = colorScheme.onSurfaceVariant,
-                )
                 TextButton(
                     onClick = { creditsExpanded = !creditsExpanded },
                     modifier = Modifier.fillMaxWidth(),
@@ -266,6 +264,7 @@ fun AboutScreen(
                 )
             }
 
+            if (!collapseDeveloperCredits || creditsExpanded) {
             Text(
                 text = text.licenseDescription,
                 style = MaterialTheme.typography.bodyMedium,
@@ -278,6 +277,8 @@ fun AboutScreen(
                         .clickable(role = Role.Button, onClickLabel = text.license) { openCommunityLink(aboutLicenseLink) }
                         .padding(16.dp),
             )
+
+            }
 
             Text(
                 text = stringResource(Res.string.stands_with_palestine),
