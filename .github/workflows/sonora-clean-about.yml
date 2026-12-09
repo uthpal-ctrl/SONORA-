@@ -1,0 +1,143 @@
+name: SONORA Clean About
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sonora-clean-about
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'uthpal-ctrl/SONORA-' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Simplify Android About page
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          shared = Path('shared/src/commonMain/kotlin/com/metrolist/shared/ui/screens/AboutScreen.kt')
+          android = Path('androidApp/src/main/kotlin/com/metrolist/android/ui/screens/settings/AboutScreen.kt')
+          strings = Path('shared/src/commonMain/composeResources/values/strings.xml')
+          def replace_once(text, old, new):
+              if text.count(old) != 1:
+                  raise ValueError(f'Expected one matching source anchor: {old[:120]}')
+              return text.replace(old, new, 1)
+
+          s = shared.read_text(encoding='utf-8')
+          a = android.read_text(encoding='utf-8')
+          r = strings.read_text(encoding='utf-8')
+          if 'collapseDeveloperCredits: Boolean' in s:
+              raise SystemExit('Clean About already applied. Use SONORA Android Build for subsequent APKs.')
+          s = replace_once(s, 'import androidx.compose.material3.Text\n', 'import androidx.compose.material3.Text\nimport androidx.compose.material3.TextButton\n')
+          s = replace_once(s, 'import com.metrolist.shared.generated.resources.play\n', 'import com.metrolist.shared.generated.resources.play\nimport com.metrolist.shared.generated.resources.sonora_credits_attribution\nimport com.metrolist.shared.generated.resources.sonora_credits_hide\nimport com.metrolist.shared.generated.resources.sonora_credits_show\n')
+          s = replace_once(s, '    onPlayFavoriteSong: ((videoId: String) -> Unit)? = null,\n) {', '    onPlayFavoriteSong: ((videoId: String) -> Unit)? = null,\n    collapseDeveloperCredits: Boolean = false,\n) {')
+          s = replace_once(s, '    var logoClickCount by rememberSaveable { mutableIntStateOf(0) }', '    var logoClickCount by rememberSaveable { mutableIntStateOf(0) }\n    var creditsExpanded by rememberSaveable(collapseDeveloperCredits) { mutableStateOf(!collapseDeveloperCredits) }')
+          start_anchor = '            CollaboratorsList(\n                contributors = listOf(AboutContributors.lead),'
+          end_anchor = '            Text(\n                text = text.licenseDescription,'
+          if s.count(start_anchor) != 1 or s.count(end_anchor) != 1:
+              raise ValueError('Contributor list anchors changed; no files written')
+          start, end = s.index(start_anchor), s.index(end_anchor)
+          if end <= start:
+              raise ValueError('Contributor section order changed')
+          original = s[start:end].rstrip('\n')
+          indented = '\n'.join('    ' + line if line.strip() else line for line in original.split('\n'))
+          section = '\n'.join([
+              '            if (collapseDeveloperCredits) {',
+              '                Text(',
+              '                    text = stringResource(Res.string.sonora_credits_attribution),',
+              '                    style = MaterialTheme.typography.bodyMedium,',
+              '                    textAlign = TextAlign.Center,',
+              '                    color = colorScheme.onSurfaceVariant,',
+              '                )',
+              '                TextButton(',
+              '                    onClick = { creditsExpanded = !creditsExpanded },',
+              '                    modifier = Modifier.fillMaxWidth(),',
+              '                ) {',
+              '                    Text(stringResource(if (creditsExpanded) Res.string.sonora_credits_hide else Res.string.sonora_credits_show))',
+              '                }',
+              '            }',
+              '',
+              '            if (!collapseDeveloperCredits || creditsExpanded) {',
+              '',
+          ])
+          s = s[:start] + section + indented + '\n            }\n\n' + s[end:]
+          a = replace_once(a, '        onDevtoolsUnlocked = onDevtoolsUnlocked,\n', '        onDevtoolsUnlocked = onDevtoolsUnlocked,\n        collapseDeveloperCredits = true,\n')
+          new_strings = '''    <string name="sonora_credits_attribution">SONORA is based on the Metrolist open-source project.</string>\n    <string name="sonora_credits_show">Original developer credits</string>\n    <string name="sonora_credits_hide">Hide developer credits</string>\n'''
+          if 'name="sonora_credits_show"' in r:
+              raise ValueError('Credits strings already exist')
+          r = replace_once(r, '</resources>', new_strings + '</resources>')
+          ET.fromstring(r)
+          for path, content in [(shared, s), (android, a), (strings, r)]:
+              path.write_text(content, encoding='utf-8')
+          PYTHON
+          git add -- shared/src/commonMain/kotlin/com/metrolist/shared/ui/screens/AboutScreen.kt androidApp/src/main/kotlin/com/metrolist/android/ui/screens/settings/AboutScreen.kt shared/src/commonMain/composeResources/values/strings.xml
+          git diff --cached --check
+          git diff --cached --stat
+          git diff --cached --binary > "$RUNNER_TEMP/sonora-clean-about.patch"
+      - name: Setup Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          check-latest: true
+      - name: Setup Android SDK
+        run: bash scripts/deps.sh
+      - name: Build Android APK
+        run: |
+          chmod +x gradlew
+          ./gradlew :androidApp:assembleDebug --no-daemon --no-configuration-cache
+      - name: Upload APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: SONORA-0.9.1-Clean-About
+          path: androidApp/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - name: Upload tested patch
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: SONORA-clean-about-patch
+          path: ${{ runner.temp }}/sonora-clean-about.patch
+          if-no-files-found: error
+          retention-days: 7
+  commit:
+    needs: build
+    if: github.repository == 'uthpal-ctrl/SONORA-' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    timeout-minutes: 5
+    steps:
+      - name: Checkout original revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+      - name: Download tested patch
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: SONORA-clean-about-patch
+          path: ${{ runner.temp }}/clean-about
+      - name: Commit and push tested changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA" || { echo 'main changed during build; refusing to push'; exit 1; }
+          git apply --index "$RUNNER_TEMP/clean-about/sonora-clean-about.patch"
+          git diff --cached --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'fix(android): collapse upstream developer credits by default'
+          git push origin HEAD:refs/heads/main
