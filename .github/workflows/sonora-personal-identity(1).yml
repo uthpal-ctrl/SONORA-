@@ -1,0 +1,142 @@
+name: SONORA Personal Identity
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sonora-personal-identity
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'uthpal-ctrl/SONORA-' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Apply personal identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          base=Path('shared/src/commonMain')
+          about=base/'kotlin/com/metrolist/shared/ui/screens/AboutScreen.kt'
+          content=base/'kotlin/com/metrolist/shared/ui/screens/AboutContent.kt'
+          strings=base/'composeResources/values/strings.xml'
+          account=base/'kotlin/com/metrolist/shared/ui/components/AccountMenu.kt'
+          gradle=Path('androidApp/build.gradle.kts')
+          def rep(s,a,b):
+              assert s.count(a)==1, a
+              return s.replace(a,b,1)
+          s=about.read_text(); c=content.read_text(); r=strings.read_text(); a=account.read_text(); g=gradle.read_text()
+          # Android-specific personal branding; keep original credits accessible as legal notices.
+          s=rep(s,'            CommunitySection(\n','            if (collapseDeveloperCredits) {\n                Text("Made By Uthpal Acharjee", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)\n            }\n            CommunitySection(\n')
+          s=rep(s,'                onOpenLink = openCommunityLink,\n','                onOpenLink = openCommunityLink,\n                personalIdentity = collapseDeveloperCredits,\n')
+          start=s.index('                Text(\n                    text = stringResource(Res.string.sonora_credits_attribution),'); end=s.index('                TextButton(',start)
+          s=s[:start]+s[end:]
+          s=rep(s,'            Text(\n                text = text.licenseDescription,','            if (!collapseDeveloperCredits || creditsExpanded) {\n            Text(\n                text = text.licenseDescription,')
+          s=rep(s,'            Text(\n                text = stringResource(Res.string.stands_with_palestine),','            }\n\n            Text(\n                text = stringResource(Res.string.stands_with_palestine),')
+          # Personal buttons each reuse the existing single-action full-width component.
+          c=rep(c,'    onOpenLink: (AboutCommunityLink) -> Unit,\n) {\n    PlayerMenuPrimaryActions(','''    onOpenLink: (AboutCommunityLink) -> Unit,
+              personalIdentity: Boolean = false,
+          ) {
+              if (personalIdentity) {
+                  val profiles = listOf(
+                      Triple("GitHub", "https://github.com/uthpal-ctrl", MetrolistIconsBrand.Github),
+                      Triple("Facebook", "https://www.facebook.com/share/1FmayMn7Mx/", MetrolistIconsBrand.SonoraFacebook),
+                      Triple("Telegram", "https://t.me/Darth990", MetrolistIconsBrand.Telegram),
+                      Triple("Instagram", "https://www.instagram.com/phantomxpain1?fqnt=dXh0bjlmMmxydDNw", MetrolistIconsBrand.Instagram),
+                      Triple("Pinterest", "https://pin.it/7CA9yqkpm", MetrolistIconsBrand.SonoraPinterest),
+                  )
+                  Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                      profiles.forEach { (label, url, icon) ->
+                          PlayerMenuPrimaryActions(actions = listOf(PlayerMenuAction(icon = icon, title = label, onClick = { onOpenLink(AboutCommunityLink(AboutCommunityLinkKind.REPOSITORY, url)) })))
+                      }
+                  }
+                  return
+              }
+              PlayerMenuPrimaryActions(''')
+          icons=base/'kotlin/com/metrolist/shared/ui/icons/MetrolistIconsBrand.kt'; i=icons.read_text()
+          i=rep(i,'object MetrolistIconsBrand {','''object MetrolistIconsBrand {
+              private fun sonoraSocialIcon(name: String, path: String): ImageVector =
+                  ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
+                      addPath(pathData = PathParser().parsePathString(path).toNodes(), fill = SolidColor(Color.Black))
+                  }.build()
+              val SonoraFacebook: ImageVector by lazy { sonoraSocialIcon("Facebook", "M14 24V14h3.5l.5-4h-4V7.5C14 6.3 14.4 6 16 6h2V2.4C17.3 2.2 16 2 14.5 2 11 2 9 4 9 7.5V10H6v4h3v10Z") }
+              val SonoraPinterest: ImageVector by lazy { sonoraSocialIcon("Pinterest", "M10 24H6l3-13c-.4-1-.5-2-.2-3C9.5 5 13 5 13 8c0 2-2 5-1 6 2 3 7-1 7-6 0-4-3-6-7-6C6 2 3 6 3 10c0 2 1 4 2 5l-1 3C1 16 0 13 0 10 0 4 5 0 12 0s12 4 12 10c0 7-5 11-10 9l-2-1Z") }
+          ''')
+          r=rep(r,'>GPL-3.0 MetrolistGroup</string>','>Made by Uthpal</string>')
+          r=rep(r,'<string name="home">Home</string>','<string name="home">Sonora Home by Uthpal</string>')
+          r=rep(r,'>Original developer credits</string>','>Legal notices</string>')
+          r=rep(r,'>Hide developer credits</string>','>Hide legal notices</string>')
+          a=rep(a,'stringResource(Res.string.account_menu_title, BuildConfig.APP_VERSION)','stringResource(Res.string.account_menu_title, "0.9.2")')
+          g=rep(g,'orElse("0.9.1")','orElse("0.9.2")')
+          ET.fromstring(r)
+          for p,v in [(about,s),(content,c),(strings,r),(account,a),(gradle,g),(icons,i)]: p.write_text(v)
+          PYTHON
+          git add -- shared/src/commonMain/kotlin/com/metrolist/shared/ui/screens/AboutScreen.kt shared/src/commonMain/kotlin/com/metrolist/shared/ui/screens/AboutContent.kt shared/src/commonMain/composeResources/values/strings.xml shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/AccountMenu.kt androidApp/build.gradle.kts shared/src/commonMain/kotlin/com/metrolist/shared/ui/icons/MetrolistIconsBrand.kt
+          git diff --cached --check
+          git diff --cached --stat
+          git diff --cached --binary > "$RUNNER_TEMP/sonora-personal-identity.patch"
+      - name: Setup Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          check-latest: true
+      - name: Setup Android SDK
+        run: bash scripts/deps.sh
+      - name: Build Android APK
+        run: |
+          chmod +x gradlew
+          ./gradlew :androidApp:assembleDebug --no-daemon --no-configuration-cache
+      - name: Upload APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: SONORA-0.9.2-Personal-Identity
+          path: androidApp/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - name: Upload tested patch
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: SONORA-about-links-patch
+          path: ${{ runner.temp }}/sonora-personal-identity.patch
+          if-no-files-found: error
+          retention-days: 7
+  commit:
+    needs: build
+    if: github.repository == 'uthpal-ctrl/SONORA-' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    timeout-minutes: 5
+    steps:
+      - name: Checkout original revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+      - name: Download tested patch
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: SONORA-about-links-patch
+          path: ${{ runner.temp }}/about-links
+      - name: Commit and push tested changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA" || { echo 'main changed during build; refusing to push'; exit 1; }
+          git apply --index "$RUNNER_TEMP/about-links/sonora-personal-identity.patch"
+          git diff --cached --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'feat(android): personalize SONORA identity'
+          git push origin HEAD:refs/heads/main
