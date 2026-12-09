@@ -1,0 +1,106 @@
+name: SONORA About Links
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sonora-about-links
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'uthpal-ctrl/SONORA-' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Replace About community links
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          path = Path('shared/src/commonMain/kotlin/com/metrolist/shared/ui/screens/AboutContent.kt')
+          original = path.read_text(encoding='utf-8')
+          replacements = [
+              ('        AboutCommunityLink(AboutCommunityLinkKind.DISCORD, "https://discord.com/invite/zrdbeRG2Mt"),\n', ''),
+              ('        AboutCommunityLink(AboutCommunityLinkKind.TELEGRAM, "https://t.me/metrolistapp"),\n', ''),
+              ('AboutCommunityLink(AboutCommunityLinkKind.REPOSITORY, "https://github.com/MetrolistGroup/Metrolist")',
+               'AboutCommunityLink(AboutCommunityLinkKind.REPOSITORY, "https://github.com/uthpal-ctrl")'),
+              ('AboutCommunityLink(AboutCommunityLinkKind.LICENSE, "https://github.com/MetrolistGroup/Metrolist/blob/main/LICENSE")',
+               'AboutCommunityLink(AboutCommunityLinkKind.LICENSE, "https://github.com/uthpal-ctrl/SONORA-/blob/main/LICENSE")'),
+          ]
+          updated = original
+          for old, new in replacements:
+              if updated.count(old) != 1:
+                  raise SystemExit('Expected exactly one source anchor: ' + old.strip())
+              updated = updated.replace(old, new, 1)
+          assert 'https://t.me/metrolistapp' not in updated
+          assert 'https://discord.com/invite/zrdbeRG2Mt' not in updated
+          assert 'AboutCommunityLink(AboutCommunityLinkKind.REPOSITORY, "https://github.com/uthpal-ctrl")' in updated
+          path.write_text(updated, encoding='utf-8')
+          PYTHON
+          git add -- shared/src/commonMain/kotlin/com/metrolist/shared/ui/screens/AboutContent.kt
+          git diff --cached --check
+          git diff --cached --stat
+          git diff --cached --binary > "$RUNNER_TEMP/sonora-about-links.patch"
+      - name: Setup Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          check-latest: true
+      - name: Setup Android SDK
+        run: bash scripts/deps.sh
+      - name: Build Android APK
+        run: |
+          chmod +x gradlew
+          ./gradlew :androidApp:assembleDebug --no-daemon --no-configuration-cache
+      - name: Upload APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: SONORA-0.9.1-About-Links
+          path: androidApp/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - name: Upload tested patch
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: SONORA-about-links-patch
+          path: ${{ runner.temp }}/sonora-about-links.patch
+          if-no-files-found: error
+          retention-days: 7
+  commit:
+    needs: build
+    if: github.repository == 'uthpal-ctrl/SONORA-' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    timeout-minutes: 5
+    steps:
+      - name: Checkout original revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+      - name: Download tested patch
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: SONORA-about-links-patch
+          path: ${{ runner.temp }}/about-links
+      - name: Commit and push tested changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA" || { echo 'main changed during build; refusing to push'; exit 1; }
+          git apply --index "$RUNNER_TEMP/about-links/sonora-about-links.patch"
+          git diff --cached --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'fix(about): replace upstream community links with SONORA maintainer profile'
+          git push origin HEAD:refs/heads/main
