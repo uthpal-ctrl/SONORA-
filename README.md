@@ -1,3 +1,13 @@
+# SONORA — Android Identity Edition
+
+SONORA 0.9.1 is an Android-focused, independently branded fork of [Metrolist](https://github.com/MetrolistGroup/Metrolist). Original contributors, source notices and the [GPL-3.0 license](LICENSE) are preserved. SONORA is not an official Metrolist or YouTube product. The upstream README follows for attribution and technical reference.
+
+Build the Android debug APK using [SONORA Android Build](https://github.com/uthpal-ctrl/SONORA-/actions/workflows/sonora-android.yml). Debug package: `com.uthpal.sonora.music.debug`; release package: `com.uthpal.sonora.music`. Releases must be signed consistently to update installed APKs. Debug artifacts are for testing only.
+
+[SONORA releases](https://github.com/uthpal-ctrl/SONORA-/releases) will be available when published. Shared modules are retained for Android compilation.
+
+---
+
 <div style="display: flex; gap: 1rem;">
   <img src="fastlane/metadata/android/en-US/images/icon.png" alt="Metrolist app icon" width="200" height="200" />
   <div>

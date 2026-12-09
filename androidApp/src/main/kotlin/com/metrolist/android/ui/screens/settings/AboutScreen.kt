@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource as androidPainterResource
 import androidx.compose.ui.unit.dp
 import com.metrolist.android.BuildConfig
 import com.metrolist.android.LocalMiniPlayerBottomInset
@@ -18,14 +19,13 @@ import com.metrolist.android.playback.resolveIncomingPlaybackSong
 import com.metrolist.shared.discord.openDiscordUrl
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.app_name
-import com.metrolist.shared.generated.resources.logo
+import com.metrolist.android.R
 import com.metrolist.shared.generated.resources.youtube_music
 import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.ui.screens.AboutCommunityLinkKind
 import com.metrolist.shared.ui.screens.AboutScreen
 import com.metrolist.shared.ui.settings.LocalSettingsPageHasTopBar
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -41,7 +41,7 @@ fun AndroidAboutScreen(
     val youtubeMusicLabel = stringResource(Res.string.youtube_music)
 
     AboutScreen(
-        logo = painterResource(Res.drawable.logo),
+        logo = androidPainterResource(R.drawable.sonora_about_logo),
         appName = stringResource(Res.string.app_name),
         version = BuildConfig.VERSION_NAME,
         isDebug = BuildConfig.DEBUG,

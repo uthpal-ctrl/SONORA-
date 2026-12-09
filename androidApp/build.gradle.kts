@@ -192,7 +192,7 @@ java {
 }
 
 val sentryAuthToken = providers.environmentVariable("SENTRY_AUTH_TOKEN").filter(String::isNotBlank)
-val appVersion = providers.gradleProperty("appVersion").get()
+val sonoraVersion = providers.gradleProperty("sonoraVersion").orElse("0.9.1").get()
 val bundledLanguageParser =
     DocumentBuilderFactory
         .newInstance()
@@ -261,11 +261,11 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.metrolist.music"
+        applicationId = "com.uthpal.sonora.music"
         minSdk = 24
         targetSdk = 37
         versionCode = 156
-        versionName = appVersion
+        versionName = sonoraVersion
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -302,7 +302,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             ndk.debugSymbolLevel = "FULL"
-            manifestPlaceholders["appLabel"] = "Metrolist"
+            manifestPlaceholders["appLabel"] = "SONORA"
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -325,7 +325,7 @@ android {
         }
         debug {
             applicationIdSuffix = ".debug"
-            manifestPlaceholders["appLabel"] = "Metrolist KMP Debug"
+            manifestPlaceholders["appLabel"] = "SONORA"
         }
     }
 
