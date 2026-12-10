@@ -84,6 +84,7 @@ internal class SilenceSkippingSupport(
                     context,
                     enableAudioOutputPlaybackParams,
                     playoutTracker.wrap(musicAudioProcessorChain(equalizer, *extraProcessors, detector)),
+                    highResolutionOutput = Settings.shared.sonoraHiResOutput,
                     outputProvider = {
                         playoutTracker.wrap(
                             audioPositionDiagnostics.wrap(
@@ -201,11 +202,19 @@ internal fun pitchSafeAudioSink(
     hardwarePlaybackParameters: Boolean,
     processors: AudioProcessorChain,
     outputProvider: () -> AudioOutputProvider = { AudioTrackAudioOutputProvider.Builder(context).build() },
+): AudioSink = pitchSafeAudioSink(context, hardwarePlaybackParameters, processors, false, outputProvider)
+
+internal fun pitchSafeAudioSink(
+    context: Context,
+    hardwarePlaybackParameters: Boolean,
+    processors: AudioProcessorChain,
+    highResolutionOutput: Boolean,
+    outputProvider: () -> AudioOutputProvider = { AudioTrackAudioOutputProvider.Builder(context).build() },
 ): AudioSink {
     val sink =
         DefaultAudioSink
             .Builder(context)
-            .setEnableFloatOutput(false)
+            .setEnableFloatOutput(highResolutionOutput)
             .setEnableAudioOutputPlaybackParameters(hardwarePlaybackParameters)
             .setAudioOutputProvider(outputProvider())
             .setAudioProcessorChain(processors)

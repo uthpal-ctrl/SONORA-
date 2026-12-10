@@ -192,7 +192,7 @@ java {
 }
 
 val sentryAuthToken = providers.environmentVariable("SENTRY_AUTH_TOKEN").filter(String::isNotBlank)
-val sonoraVersion = providers.gradleProperty("sonoraVersion").orElse("0.9.2").get()
+val sonoraVersion = providers.gradleProperty("sonoraVersion").orElse("0.9.3").get()
 val bundledLanguageParser =
     DocumentBuilderFactory
         .newInstance()

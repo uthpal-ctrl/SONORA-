@@ -84,6 +84,14 @@ internal fun SettingsUiRegistryBuilder.registerPlaybackSettings(host: SharedSett
             }
         }
         group("audio", stringResource(Res.string.general)) {
+            if (host.platform == SettingsPlatform.ANDROID) {
+                switch(
+                    id = "sonoraHiResOutput",
+                    title = "High-resolution PCM output (experimental)",
+                    description = "Preserve high-resolution PCM as 32-bit float when the source and device support it. Fully restart SONORA playback after changing. Float playback bypasses software EQ, normalization, silence skipping and software speed processing; turn off to restore the original DSP path.",
+                    checked = settings.sonoraHiResOutput,
+                ) { settings.sonoraHiResOutput = it }
+            }
             choice(
                 id = "audioQuality",
                 title = stringResource(Res.string.audio_quality),

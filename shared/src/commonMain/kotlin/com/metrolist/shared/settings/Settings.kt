@@ -386,6 +386,8 @@ class Settings(
     var autoPureBlack by preference(AutoPureBlackKey, false)
     var selectedThemeColor by preference(0L)
     var themePaletteStyle by preference(ThemePaletteStyle.DYNAMIC)
+    // Independent from dark/light mode and all existing appearance preferences.
+    var sonoraSurfaceStyle by preference("ORIGINAL")
     var matugenTheme by preference(MatugenThemeKey, false)
 
     var appFont by preference(FontOption.SYSTEM)
@@ -486,7 +488,9 @@ class Settings(
     val isAnimatedArtworkOrCanvasEnabled: Boolean
         get() = isCanvasEnabled || enableAnimatedCovers
 
-    var audioQuality by preference("AUTO")
+    var audioQuality by preference("HIGH")
+    // Optional high-resolution PCM path. Read when the Android player is created.
+    var sonoraHiResOutput by preference(false)
     var audioNormalization by preference(false)
     var loudnessLevel by preference(LoudnessLevelKey, LoudnessLevel.BALANCED)
     var volume by preference(0.7f)

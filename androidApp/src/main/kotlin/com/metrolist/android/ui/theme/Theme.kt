@@ -11,6 +11,13 @@ import android.graphics.Bitmap
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ColorScheme
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
@@ -76,6 +83,15 @@ fun MetrolistTheme(
     }
     val isTv = remember(context) { context.isAndroidTv() }
     val paletteStyle = Settings.shared.themePaletteStyle
+    val sonoraStyle = if (isTv) "ORIGINAL" else Settings.shared.sonoraSurfaceStyle
+    val glass = sonoraStyle == "FROSTED" || sonoraStyle == "LIQUID"
+    val customSeed = when (sonoraStyle) {
+        "MIDNIGHT" -> Color(0xFF4D77C9)
+        "AURORA" -> Color(0xFFAD82E8)
+        "OCEAN" -> Color(0xFF299EAA)
+        "AMBER" -> Color(0xFFD28A47)
+        else -> null
+    }
 
     val useSystemDynamicColor = dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
@@ -150,24 +166,30 @@ fun MetrolistTheme(
             }
         }
 
-    val colorScheme =
-        remember(baseColorScheme, pureBlack, darkTheme) {
-            if (darkTheme && pureBlack) {
-                baseColorScheme.pureBlack()
-            } else {
-                baseColorScheme
-            }
-        }
+    val selectedBase = remember(baseColorScheme, customSeed, darkTheme, paletteStyle, contrast) {
+        if (customSeed == null) baseColorScheme
+        else themeColorScheme(customSeed, darkTheme, paletteStyle, contrast.toDouble())
+    }
+    val solidScheme = remember(selectedBase, pureBlack, darkTheme) {
+        if (darkTheme && pureBlack) selectedBase.pureBlack() else selectedBase
+    }
+    val colorScheme = remember(solidScheme, sonoraStyle) {
+        if (glass) sonoraGlassScheme(solidScheme, sonoraStyle == "LIQUID") else solidScheme
+    }
+    val selectedPlayerDark = remember(playerDarkColorScheme, customSeed, paletteStyle, contrast) {
+        if (customSeed == null) playerDarkColorScheme
+        else themeColorScheme(customSeed, true, paletteStyle, contrast.toDouble())
+    }
 
     val motionScheme = remember { MotionScheme.expressive() }
     val animatedColorScheme = animateColorScheme(colorScheme, motionScheme)
-    val background = colorScheme.surface.toArgb()
+    val background = solidScheme.surface.toArgb()
     DisposableEffect(context, background) {
         context.findActivity()?.window?.setBackgroundDrawable(background.toDrawable())
         onDispose { }
     }
 
-    CompositionLocalProvider(LocalPlayerDarkThemeColorScheme provides playerDarkColorScheme) {
+    CompositionLocalProvider(LocalPlayerDarkThemeColorScheme provides selectedPlayerDark) {
         MaterialExpressiveTheme(
             colorScheme = animatedColorScheme,
             typography = getAppTypography(),
@@ -176,11 +198,60 @@ fun MetrolistTheme(
         ) {
             CompositionLocalProvider(LocalIsTv provides isTv) {
                 MetrolistHapticsProvider {
-                    FocusOutlineProvider(enabled = isTv, content = content)
+                    FocusOutlineProvider(enabled = isTv) {
+                        Box(Modifier.fillMaxSize()) {
+                            if (glass) {
+                                // Soft, static backdrop: no costly per-frame blur or content capture.
+                                // Translucent material surfaces reveal this gradient where supported.
+                                val strength = if (sonoraStyle == "LIQUID") 0.26f else 0.16f
+                                val backdrop = remember(solidScheme, strength) {
+                                    Brush.linearGradient(listOf(
+                                        lerp(solidScheme.surface, solidScheme.primary, strength),
+                                        solidScheme.surface,
+                                        lerp(solidScheme.surface, solidScheme.tertiary, strength),
+                                    ))
+                                }
+                                val glow = remember(solidScheme, strength) {
+                                    Brush.radialGradient(listOf(
+                                        solidScheme.secondary.copy(alpha = strength),
+                                        Color.Transparent,
+                                    ))
+                                }
+                                Box(Modifier.matchParentSize().background(backdrop)) {
+                                    Box(Modifier.matchParentSize().background(glow))
+                                }
+                            }
+                            content()
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+// Glass-inspired surfaces rather than system-level backdrop blur/refraction.
+// Keep semantic foreground colors from the existing contrast-aware Material scheme.
+private fun sonoraGlassScheme(scheme: ColorScheme, liquid: Boolean): ColorScheme {
+    val baseAlpha = if (liquid) 0.67f else 0.84f
+    val raisedAlpha = if (liquid) 0.80f else 0.92f
+    val tint = if (liquid) 0.10f else 0.04f
+    fun panel(color: Color, alpha: Float = raisedAlpha): Color =
+        lerp(color, scheme.primary, tint).copy(alpha = alpha)
+    return scheme.copy(
+        background = scheme.background.copy(alpha = baseAlpha),
+        surface = scheme.surface.copy(alpha = baseAlpha),
+        surfaceDim = panel(scheme.surfaceDim, baseAlpha),
+        surfaceBright = panel(scheme.surfaceBright),
+        surfaceContainerLowest = panel(scheme.surfaceContainerLowest, baseAlpha),
+        surfaceContainerLow = panel(scheme.surfaceContainerLow),
+        surfaceContainer = panel(scheme.surfaceContainer),
+        surfaceContainerHigh = panel(scheme.surfaceContainerHigh),
+        surfaceContainerHighest = panel(scheme.surfaceContainerHighest),
+        secondaryContainer = panel(scheme.secondaryContainer),
+        primaryContainer = panel(scheme.primaryContainer),
+        tertiaryContainer = panel(scheme.tertiaryContainer),
+    )
 }
 
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)

@@ -7,5 +7,5 @@ internal fun playbackAudioQuality(): AudioQuality =
     try {
         AudioQuality.valueOf(Settings.shared.audioQuality)
     } catch (_: IllegalArgumentException) {
-        AudioQuality.AUTO
+        AudioQuality.HIGH
     }

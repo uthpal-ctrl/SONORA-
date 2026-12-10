@@ -89,6 +89,26 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
         subtitle = stringResource(Res.string.settings_appearance_overview),
     ) {
         group("theme", stringResource(Res.string.appearance_theme)) {
+            if (host.platform == SettingsPlatform.ANDROID) {
+                val sonoraStyles = listOf(
+                    SettingsChoice("ORIGINAL", "Original (current UI)"),
+                    SettingsChoice("FROSTED", "Frosted Glass"),
+                    SettingsChoice("LIQUID", "Liquid Glass"),
+                    SettingsChoice("MIDNIGHT", "Midnight Blue"),
+                    SettingsChoice("AURORA", "Aurora Purple"),
+                    SettingsChoice("OCEAN", "Ocean Teal"),
+                    SettingsChoice("AMBER", "Warm Amber"),
+                )
+                val selectedStyle = sonoraStyles.firstOrNull { it.id == settings.sonoraSurfaceStyle } ?: sonoraStyles.first()
+                choice(
+                    id = "sonoraSurfaceStyle",
+                    title = "SONORA theme",
+                    description = "Change surface colors and glass effects without changing the layout. Original restores your existing theme.",
+                    valueLabel = selectedStyle.label,
+                    choices = sonoraStyles,
+                    selectedChoiceId = selectedStyle.id,
+                ) { settings.sonoraSurfaceStyle = it }
+            }
             choice(
                 id = "themeMode",
                 title = stringResource(Res.string.theme_mode),
