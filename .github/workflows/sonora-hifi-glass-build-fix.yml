@@ -1,0 +1,310 @@
+name: SONORA Hi-Fi and Glass - Build Fix
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sonora-hifi-glass
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'uthpal-ctrl/SONORA-' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Apply Hi-Fi and optional themes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path
+
+          base = Path('shared/src/commonMain/kotlin/com/metrolist/shared')
+          android = Path('androidApp/src/main/kotlin/com/metrolist/android')
+          changes = {}
+          def edit(path, transform):
+              old = path.read_text(encoding='utf-8')
+              new = transform(old)
+              if new == old:
+                  raise ValueError(f'No changes: {path}')
+              changes[path] = new
+
+          def rep(s, a, b):
+              if s.count(a) != 1:
+                  raise ValueError(f'Expected one matching source anchor: {a[:180]!r}; found {s.count(a)}')
+              return s.replace(a, b, 1)
+
+          # Existing preferences remain untouched; HIGH becomes the fallback/default for new profiles.
+          def settings(s):
+              s = rep(s, '    var audioQuality by preference("AUTO")', '''    var audioQuality by preference("HIGH")
+              // Optional high-resolution PCM path. Read when the Android player is created.
+              var sonoraHiResOutput by preference(false)''')
+              return rep(s, '    var themePaletteStyle by preference(ThemePaletteStyle.DYNAMIC)', '''    var themePaletteStyle by preference(ThemePaletteStyle.DYNAMIC)
+              // Independent from dark/light mode and all existing appearance preferences.
+              var sonoraSurfaceStyle by preference("ORIGINAL")''')
+
+          edit(base/'settings/Settings.kt', settings)
+
+          # Add a normal choice row to the existing Appearance settings; keep layout/controls as-is.
+          def appearance(s):
+              return rep(s, '        group("theme", stringResource(Res.string.appearance_theme)) {\n', '''        group("theme", stringResource(Res.string.appearance_theme)) {
+                      if (host.platform == SettingsPlatform.ANDROID) {
+                          val sonoraStyles = listOf(
+                              SettingsChoice("ORIGINAL", "Original (current UI)"),
+                              SettingsChoice("FROSTED", "Frosted Glass"),
+                              SettingsChoice("LIQUID", "Liquid Glass"),
+                              SettingsChoice("MIDNIGHT", "Midnight Blue"),
+                              SettingsChoice("AURORA", "Aurora Purple"),
+                              SettingsChoice("OCEAN", "Ocean Teal"),
+                              SettingsChoice("AMBER", "Warm Amber"),
+                          )
+                          val selectedStyle = sonoraStyles.firstOrNull { it.id == settings.sonoraSurfaceStyle } ?: sonoraStyles.first()
+                          choice(
+                              id = "sonoraSurfaceStyle",
+                              title = "SONORA theme",
+                              description = "Change surface colors and glass effects without changing the layout. Original restores your existing theme.",
+                              valueLabel = selectedStyle.label,
+                              choices = sonoraStyles,
+                              selectedChoiceId = selectedStyle.id,
+                          ) { settings.sonoraSurfaceStyle = it }
+                      }
+          ''')
+          edit(base/'ui/settings/AppearanceSettingsRegistration.kt', appearance)
+
+          # Use the existing sink's opt-in float capability; keep legacy calls/tests unchanged.
+          def sink(s):
+              s = rep(s, '                    outputProvider = {\n', '''                    highResolutionOutput = Settings.shared.sonoraHiResOutput,
+                              outputProvider = {
+          ''')
+              # Preserve the existing overload (including positional and trailing-lambda callers).
+              s = rep(s, '    outputProvider: () -> AudioOutputProvider = { AudioTrackAudioOutputProvider.Builder(context).build() },', '''    outputProvider: () -> AudioOutputProvider = { AudioTrackAudioOutputProvider.Builder(context).build() },
+          ): AudioSink = pitchSafeAudioSink(context, hardwarePlaybackParameters, processors, false, outputProvider)
+
+          internal fun pitchSafeAudioSink(
+              context: Context,
+              hardwarePlaybackParameters: Boolean,
+              processors: AudioProcessorChain,
+              highResolutionOutput: Boolean,
+              outputProvider: () -> AudioOutputProvider = { AudioTrackAudioOutputProvider.Builder(context).build() },''')
+              return rep(s, '.setEnableFloatOutput(false)', '.setEnableFloatOutput(highResolutionOutput)')
+          edit(android/'playback/SilenceSkippingSupport.kt', sink)
+          edit(android/'playback/PlaybackAudioQuality.kt', lambda s: rep(s, 'AudioQuality.AUTO', 'AudioQuality.HIGH'))
+
+          def playback(s):
+              return rep(s, '        group("audio", stringResource(Res.string.general)) {\n', '''        group("audio", stringResource(Res.string.general)) {
+                      if (host.platform == SettingsPlatform.ANDROID) {
+                          switch(
+                              id = "sonoraHiResOutput",
+                              title = "High-resolution PCM output (experimental)",
+                              description = "Preserve high-resolution PCM as 32-bit float when the source and device support it. Fully restart SONORA playback after changing. Float playback bypasses software EQ, normalization, silence skipping and software speed processing; turn off to restore the original DSP path.",
+                              checked = settings.sonoraHiResOutput,
+                          ) { settings.sonoraHiResOutput = it }
+                      }
+          ''')
+          edit(base/'ui/settings/PlaybackSettingsRegistration.kt', playback)
+
+          # Theme-only styling. All original navigation, typography, shapes and components are retained.
+          def theme(s):
+              s = rep(s, 'import androidx.compose.foundation.isSystemInDarkTheme\n', '''import androidx.compose.foundation.isSystemInDarkTheme
+          import androidx.compose.foundation.background
+          import androidx.compose.foundation.layout.Box
+          import androidx.compose.foundation.layout.fillMaxSize
+          import androidx.compose.material3.ColorScheme
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.graphics.Brush
+          import androidx.compose.ui.graphics.lerp
+          ''')
+              s = rep(s, '    val paletteStyle = Settings.shared.themePaletteStyle\n', '''    val paletteStyle = Settings.shared.themePaletteStyle
+              val sonoraStyle = if (isTv) "ORIGINAL" else Settings.shared.sonoraSurfaceStyle
+              val glass = sonoraStyle == "FROSTED" || sonoraStyle == "LIQUID"
+              val customSeed = when (sonoraStyle) {
+                  "MIDNIGHT" -> Color(0xFF4D77C9)
+                  "AURORA" -> Color(0xFFAD82E8)
+                  "OCEAN" -> Color(0xFF299EAA)
+                  "AMBER" -> Color(0xFFD28A47)
+                  else -> null
+              }
+          ''')
+              start = '''    val colorScheme =
+                  remember(baseColorScheme, pureBlack, darkTheme) {
+                      if (darkTheme && pureBlack) {
+                          baseColorScheme.pureBlack()
+                      } else {
+                          baseColorScheme
+                      }
+                  }
+          '''
+              s = rep(s, start, '''    val selectedBase = remember(baseColorScheme, customSeed, darkTheme, paletteStyle, contrast) {
+                  if (customSeed == null) baseColorScheme
+                  else themeColorScheme(customSeed, darkTheme, paletteStyle, contrast.toDouble())
+              }
+              val solidScheme = remember(selectedBase, pureBlack, darkTheme) {
+                  if (darkTheme && pureBlack) selectedBase.pureBlack() else selectedBase
+              }
+              val colorScheme = remember(solidScheme, sonoraStyle) {
+                  if (glass) sonoraGlassScheme(solidScheme, sonoraStyle == "LIQUID") else solidScheme
+              }
+              val selectedPlayerDark = remember(playerDarkColorScheme, customSeed, paletteStyle, contrast) {
+                  if (customSeed == null) playerDarkColorScheme
+                  else themeColorScheme(customSeed, true, paletteStyle, contrast.toDouble())
+              }
+          ''')
+              s = rep(s, '    val background = colorScheme.surface.toArgb()', '    val background = solidScheme.surface.toArgb()')
+              s = rep(s, 'CompositionLocalProvider(LocalPlayerDarkThemeColorScheme provides playerDarkColorScheme)', 'CompositionLocalProvider(LocalPlayerDarkThemeColorScheme provides selectedPlayerDark)')
+              s = rep(s, '                    FocusOutlineProvider(enabled = isTv, content = content)', '''                    FocusOutlineProvider(enabled = isTv) {
+                                  Box(Modifier.fillMaxSize()) {
+                                      if (glass) {
+                                          // Soft, static backdrop: no costly per-frame blur or content capture.
+                                          // Translucent material surfaces reveal this gradient where supported.
+                                          val strength = if (sonoraStyle == "LIQUID") 0.26f else 0.16f
+                                          val backdrop = remember(solidScheme, strength) {
+                                              Brush.linearGradient(listOf(
+                                                  lerp(solidScheme.surface, solidScheme.primary, strength),
+                                                  solidScheme.surface,
+                                                  lerp(solidScheme.surface, solidScheme.tertiary, strength),
+                                              ))
+                                          }
+                                          val glow = remember(solidScheme, strength) {
+                                              Brush.radialGradient(listOf(
+                                                  solidScheme.secondary.copy(alpha = strength),
+                                                  Color.Transparent,
+                                              ))
+                                          }
+                                          Box(Modifier.matchParentSize().background(backdrop)) {
+                                              Box(Modifier.matchParentSize().background(glow))
+                                          }
+                                      }
+                                      content()
+                                  }
+                              }''')
+              return rep(s, '@RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)\n', '''// Glass-inspired surfaces rather than system-level backdrop blur/refraction.
+          // Keep semantic foreground colors from the existing contrast-aware Material scheme.
+          private fun sonoraGlassScheme(scheme: ColorScheme, liquid: Boolean): ColorScheme {
+              val baseAlpha = if (liquid) 0.67f else 0.84f
+              val raisedAlpha = if (liquid) 0.80f else 0.92f
+              val tint = if (liquid) 0.10f else 0.04f
+              fun panel(color: Color, alpha: Float = raisedAlpha): Color =
+                  lerp(color, scheme.primary, tint).copy(alpha = alpha)
+              return scheme.copy(
+                  background = scheme.background.copy(alpha = baseAlpha),
+                  surface = scheme.surface.copy(alpha = baseAlpha),
+                  surfaceDim = panel(scheme.surfaceDim, baseAlpha),
+                  surfaceBright = panel(scheme.surfaceBright),
+                  surfaceContainerLowest = panel(scheme.surfaceContainerLowest, baseAlpha),
+                  surfaceContainerLow = panel(scheme.surfaceContainerLow),
+                  surfaceContainer = panel(scheme.surfaceContainer),
+                  surfaceContainerHigh = panel(scheme.surfaceContainerHigh),
+                  surfaceContainerHighest = panel(scheme.surfaceContainerHighest),
+                  secondaryContainer = panel(scheme.secondaryContainer),
+                  primaryContainer = panel(scheme.primaryContainer),
+                  tertiaryContainer = panel(scheme.tertiaryContainer),
+              )
+          }
+
+          @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+          ''')
+          edit(android/'ui/theme/Theme.kt', theme)
+
+          edit(Path('androidApp/build.gradle.kts'), lambda s: rep(s, 'orElse("0.9.2")', 'orElse("0.9.3")'))
+          edit(base/'ui/components/AccountMenu.kt', lambda s: rep(s, 'stringResource(Res.string.account_menu_title, "0.9.2")', 'stringResource(Res.string.account_menu_title, "0.9.3")'))
+
+          for path, text in changes.items():
+              path.write_text(text, encoding='utf-8')
+              print('Updated', path)
+          PYTHON
+          git add -- shared/src/commonMain/kotlin/com/metrolist/shared/settings/Settings.kt shared/src/commonMain/kotlin/com/metrolist/shared/ui/settings/AppearanceSettingsRegistration.kt shared/src/commonMain/kotlin/com/metrolist/shared/ui/settings/PlaybackSettingsRegistration.kt androidApp/src/main/kotlin/com/metrolist/android/playback/SilenceSkippingSupport.kt androidApp/src/main/kotlin/com/metrolist/android/playback/PlaybackAudioQuality.kt androidApp/src/main/kotlin/com/metrolist/android/ui/theme/Theme.kt androidApp/build.gradle.kts shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/AccountMenu.kt
+          git diff --cached --check
+          git diff --cached --stat
+          git diff --cached --binary > "$RUNNER_TEMP/sonora-hifi-glass.patch"
+      - name: Setup Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          check-latest: true
+      - name: Setup Android SDK
+        run: bash scripts/deps.sh
+      - name: Build Android APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          java -version
+          test -x "$JAVA_HOME/bin/javac"
+          log="$RUNNER_TEMP/sonora-gradle.log"
+          args=(:androidApp:assembleDebug --no-daemon --no-configuration-cache --stacktrace)
+          if ./gradlew "${args[@]}" 2>&1 | tee "$log"; then
+            exit 0
+          fi
+          if ! grep -Fq "org.gradle.toolchains.foojay-resolver-convention" "$log" || ! grep -Fq "was not found" "$log"; then
+            echo 'Build failed for a different reason; see log above.'
+            exit 1
+          fi
+          echo 'Foojay plugin unavailable. Retrying with the installed Temurin JDK 25.'
+          # The project uses Adoptium Java 25, already installed by setup-java.
+          # Only modify this runner checkout; the source patch was generated earlier.
+          original="$RUNNER_TEMP/sonora-original-settings.gradle.kts"
+          cp settings.gradle.kts "$original"
+          trap 'cp "$original" settings.gradle.kts' EXIT
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          p = Path('settings.gradle.kts')
+          s = p.read_text(encoding='utf-8')
+          anchor = '    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"\n'
+          if s.count(anchor) != 1:
+              raise SystemExit('Unexpected Gradle settings; refusing to modify')
+          p.write_text(s.replace(anchor, '', 1), encoding='utf-8')
+          PYTHON
+          ./gradlew "${args[@]}" --refresh-dependencies \
+            -Porg.gradle.java.installations.auto-download=false \
+            "-Porg.gradle.java.installations.paths=$JAVA_HOME"
+      - name: Upload APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: SONORA-0.9.3-HiFi-Glass
+          path: androidApp/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - name: Upload tested patch
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: SONORA-hifi-glass-patch
+          path: ${{ runner.temp }}/sonora-hifi-glass.patch
+          if-no-files-found: error
+          retention-days: 7
+  commit:
+    needs: build
+    if: github.repository == 'uthpal-ctrl/SONORA-' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    timeout-minutes: 5
+    steps:
+      - name: Checkout original revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+      - name: Download tested patch
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: SONORA-hifi-glass-patch
+          path: ${{ runner.temp }}/hifi-glass
+      - name: Commit and push tested changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA" || { echo 'main changed during build; refusing to push'; exit 1; }
+          git apply --index "$RUNNER_TEMP/hifi-glass/sonora-hifi-glass.patch"
+          git diff --cached --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'feat(android): add Hi-Fi PCM output and optional glass themes'
+          git push origin HEAD:refs/heads/main
